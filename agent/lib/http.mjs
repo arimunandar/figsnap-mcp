@@ -11,6 +11,7 @@
 // cannot drive this. The WebSocket does the same check by hand, because CORS
 // does not apply to an upgrade.
 
+import { isAbsolute } from 'node:path'
 import { base64Bytes } from '../../shared/shape.mjs'
 import { TOOLS_BY_NAME, toolManifest } from './tools.mjs'
 import { skillTool } from './skill.mjs'
@@ -138,7 +139,7 @@ function shapeBatchEntry(entry) {
  */
 const LOCAL = { figsnap_skill: skillTool }
 
-export async function runTool({ plugin, gate, name, args }) {
+export async function runTool({ plugin, gate, name, args, callerCwd }) {
   const tool = TOOLS_BY_NAME.get(name)
   if (tool === undefined) throw new Error(`Unknown tool: ${name}`)
 
@@ -148,7 +149,8 @@ export async function runTool({ plugin, gate, name, args }) {
   if (tool.local === true) {
     const handler = LOCAL[name]
     if (handler === undefined) throw new Error(`${name} is local but has no handler`)
-    return [{ type: 'text', text: JSON.stringify(await handler(tool.params(args ?? {})), null, 2) }]
+    const data = await handler(tool.params(args ?? {}), { callerCwd })
+    return [{ type: 'text', text: JSON.stringify(data, null, 2) }]
   }
 
   if (tool.mutates && !gate.writesAllowed()) {
@@ -259,7 +261,13 @@ export function createHttpHandler({ plugin, gate, token, version }) {
           return
         }
         try {
-          const content = await runTool({ plugin, gate, name: body.name, args: body.arguments })
+          // Trusted only as far as it goes: an absolute path, or nothing. It
+          // decides which directory a local tool answers about, and a relative
+          // one would resolve against the daemon's own — the very confusion the
+          // header exists to remove.
+          const supplied = req.headers['x-figsnap-cwd']
+          const callerCwd = typeof supplied === 'string' && isAbsolute(supplied) ? supplied : undefined
+          const content = await runTool({ plugin, gate, name: body.name, args: body.arguments, callerCwd })
           sendJson(res, 200, { content })
         } catch (error) {
           // A tool that failed is news for the agent, not a broken transport:

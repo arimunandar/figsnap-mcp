@@ -287,7 +287,9 @@ with Figma closed. `check` says whether this project has the skill this package
 ships — `missing`, `current`, or `modified` if you have edited your copy, which
 is yours and so is reported rather than replaced. `install` hands back the file
 and where it goes instead of writing it, because whatever is calling already
-asks you before it writes into your repository.
+asks you before it writes into your repository. Which project it means comes
+from the MCP client's own directory, which `mcp-stdio.mjs` names on every call —
+the daemon's is wherever you started it, and usually not where you are working.
 
 ## The saved set
 

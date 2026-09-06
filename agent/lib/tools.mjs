@@ -1103,7 +1103,7 @@ export const TOOLS = [
         projectDir: {
           type: 'string',
           description:
-            'The project to look in. Default: the daemon\u2019s own directory, which is not the project when the daemon was started elsewhere \u2014 the answer always says which directory it read.',
+            'The project to look in. Default: the directory the MCP client is running in, which the bridge names on every call. Failing that, the daemon\u2019s own \u2014 which is wherever it was started and usually not the project. The answer says which of the three it used.',
         },
       },
       additionalProperties: false,

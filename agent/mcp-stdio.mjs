@@ -117,7 +117,15 @@ async function callTool(name, args) {
   try {
     const response = await fetch(`${BASE}/tool`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-figsnap-token': TOKEN },
+      // This process was spawned by the MCP client, so its directory is the
+      // project. The daemon's own may be anywhere — it is started by hand, often
+      // long before and somewhere else — so a tool that answers about a
+      // directory needs to be told which one rather than guessing.
+      headers: {
+        'content-type': 'application/json',
+        'x-figsnap-token': TOKEN,
+        'x-figsnap-cwd': process.cwd(),
+      },
       body: JSON.stringify({ name, arguments: args ?? {} }),
       signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
     })

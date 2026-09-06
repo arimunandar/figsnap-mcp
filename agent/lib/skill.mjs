@@ -48,7 +48,22 @@ async function statusOf(path, packaged) {
 
 const ACTIONS = ['check', 'install']
 
-export async function skillTool(args = {}) {
+/**
+ * Three places a directory can come from, in the order they win.
+ *
+ * `argument` is someone saying it outright. `caller` is the MCP bridge naming
+ * its own directory, which is the project because the client spawned it there.
+ * `daemon` is the last resort and usually wrong — it is wherever someone
+ * happened to start the daemon — so the answer says which of the three it was
+ * rather than leaving a status about the wrong directory looking authoritative.
+ */
+function whichDirectory(args, callerCwd) {
+  if (args.projectDir !== undefined) return { projectDir: resolve(String(args.projectDir)), from: 'argument' }
+  if (typeof callerCwd === 'string' && callerCwd !== '') return { projectDir: resolve(callerCwd), from: 'caller' }
+  return { projectDir: resolve(process.cwd()), from: 'daemon' }
+}
+
+export async function skillTool(args = {}, { callerCwd } = {}) {
   const action = args.action === undefined ? 'check' : String(args.action)
   if (!ACTIONS.includes(action)) {
     throw new Error(`Unknown action: ${action}. Use one of: ${ACTIONS.join(', ')}.`)
@@ -57,16 +72,12 @@ export async function skillTool(args = {}) {
   const packaged = await read(PACKAGED)
   if (packaged === null) throw new Error(`This copy of figsnap-mcp ships no skill at ${PACKAGED}.`)
 
-  // The daemon's own directory is not necessarily the project. An MCP client
-  // spawns the stdio bridge in the project and the bridge forwards over
-  // loopback, so the process answering this may be running anywhere at all.
-  // Hence projectDir — and hence saying which directory was actually read,
-  // because a status about the wrong directory is worse than no status.
-  const projectDir = resolve(args.projectDir === undefined ? process.cwd() : String(args.projectDir))
+  const { projectDir, from } = whichDirectory(args, callerCwd)
 
   const answer = {
     path: SKILL_PATH,
     projectDir,
+    projectDirFrom: from,
     project: await statusOf(join(projectDir, SKILL_PATH), packaged),
     // A skill installed here covers every project, so a caller that checks only
     // the project would install a second copy it did not need.

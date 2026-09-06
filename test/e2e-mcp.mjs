@@ -8,7 +8,7 @@
 
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -314,13 +314,14 @@ check('the filesystem route is not here — nothing in this repo needs a working
 // the difference between the designs being available inside a plugin's own chat
 // and being available wherever the designer works.
 
-async function mcpClient(env) {
+async function mcpClient(env, cwd = undefined) {
   const client = new Client({ name: 'suite', version: '1.0.0' }, { capabilities: {} })
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
       args: [join(root, 'agent/mcp-stdio.mjs')],
       env: { ...process.env, ...env },
+      cwd,
     }),
   )
   return client
@@ -586,6 +587,39 @@ const installed = JSON.parse(said(await standalone.callTool({
 })))
 check('once written, check calls it current',
   installed.project?.status === 'current', JSON.stringify(installed.project))
+
+// Which directory, when nobody says.
+//
+// The bridge runs where the MCP client started it — the project. The daemon runs
+// wherever someone started it, which is usually somewhere else entirely. So the
+// bridge names its own directory and that is the default, with an explicit
+// argument still winning and the answer always saying which of the three it used.
+
+const projectReal = await realpath(project)
+const inProject = await mcpClient({ FIGSNAP_MCP_URL: BASE, FIGSNAP_MCP_TOKEN: TOKEN }, project)
+
+const defaulted = JSON.parse(said(await inProject.callTool({
+  name: 'figsnap_skill', arguments: { action: 'check' },
+})))
+check('with no projectDir the answer is about the client\u2019s directory, not the daemon\u2019s',
+  defaulted.projectDir === projectReal, `${defaulted.projectDir} vs daemon at ${root}`)
+check('and says where that came from', defaulted.projectDirFrom === 'caller', String(defaulted.projectDirFrom))
+
+const explicit = JSON.parse(said(await inProject.callTool({
+  name: 'figsnap_skill', arguments: { action: 'check', projectDir: root },
+})))
+check('an explicit projectDir still beats the client\u2019s directory',
+  explicit.projectDir === root && explicit.projectDirFrom === 'argument', String(explicit.projectDirFrom))
+await inProject.close()
+
+const overHttp = await (await fetch(`${BASE}/tool`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', 'x-figsnap-token': TOKEN },
+  body: JSON.stringify({ name: 'figsnap_skill', arguments: { action: 'check' } }),
+})).json()
+const httpAnswer = JSON.parse(overHttp.content[0].text)
+check('and a caller that names no directory at all falls back to the daemon\u2019s, said out loud',
+  httpAnswer.projectDirFrom === 'daemon', `${httpAnswer.projectDirFrom} ${httpAnswer.projectDir}`)
 
 await writeFile(join(project, SKILL_PATH), offered.content + '\nan edit of my own\n')
 const edited = JSON.parse(said(await standalone.callTool({
