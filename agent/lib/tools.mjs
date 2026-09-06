@@ -1082,6 +1082,34 @@ export const TOOLS = [
     },
     params: (args) => args,
   },
+
+  // The one tool the plugin has no part in. `local` says so: it is answered in
+  // the daemon, so it needs neither the Edits gate nor a connected panel, and
+  // test/contract.mjs leaves it out of the command mapping rather than looking
+  // for a `case` that was never going to be there.
+  {
+    name: 'figsnap_skill',
+    title: 'The skill for reading a design',
+    description:
+      'Whether this project has the figsnap skill installed, and the skill itself when it does not.\n\n' +
+      'The skill is what stops the usual mistakes: an agent handed figmaCss gets the geometry right and the type wrong, because Dev Mode CSS cannot say whether a height was authored or measured, which side of the bounds a stroke sits on, or that line-height is a box rather than a font metric. It also carries the artboard-to-device widths, the frame-versus-glyph padding an icon export has to keep, and the fact that a design system\u2019s font is probably not on iOS.\n\n' +
+      'install answers with the file and where it goes; it does not write it. Whatever is calling this already asks before it writes into a repository, which is the right place for that question. Statuses are missing, current, or modified \u2014 an edited skill is the caller\u2019s, so it is reported rather than replaced.',
+    mutates: false,
+    local: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['check', 'install'], description: 'Default check.' },
+        projectDir: {
+          type: 'string',
+          description:
+            'The project to look in. Default: the daemon\u2019s own directory, which is not the project when the daemon was started elsewhere \u2014 the answer always says which directory it read.',
+        },
+      },
+      additionalProperties: false,
+    },
+    params: (args) => args,
+  },
 ]
 
 export const TOOLS_BY_NAME = new Map(TOOLS.map((tool) => [tool.name, tool]))

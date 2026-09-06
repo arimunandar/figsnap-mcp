@@ -8,7 +8,8 @@
 
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -550,6 +551,49 @@ check('figma_select drives the canvas from a terminal',
 check('and is not behind the Edits gate, because it changes no design data',
   !said(pointed).includes('switched off'), said(pointed).slice(0, 80))
 
+// ---------------------------------------------------------- the skill on disk
+//
+// figsnap_skill is the first tool the plugin has no part in: the skill ships in
+// this package and the target is a directory on someone's machine, so it is
+// answered inside the daemon. It hands the file back rather than writing it,
+// because a harness asking its own user before it touches their repo is a
+// better arrangement than an MCP server that writes into one quietly.
+
+const project = await mkdtemp(join(tmpdir(), 'figsnap-project-'))
+const SKILL_PATH = '.claude/skills/figsnap/SKILL.md'
+
+const before = JSON.parse(said(await standalone.callTool({
+  name: 'figsnap_skill', arguments: { action: 'check', projectDir: project },
+})))
+check('figsnap_skill check reports a project with no skill installed',
+  before.project?.status === 'missing', JSON.stringify(before.project))
+
+const offered = JSON.parse(said(await standalone.callTool({
+  name: 'figsnap_skill', arguments: { action: 'install', projectDir: project },
+})))
+check('install answers with a relative path, so the agent writes it against its own root',
+  offered.path === SKILL_PATH, String(offered.path))
+check('and with the whole skill, frontmatter and all',
+  typeof offered.content === 'string' && offered.content.startsWith('---\nname: figsnap'),
+  `${offered.content?.length} bytes`)
+check('and wrote nothing itself', !existsSync(join(project, SKILL_PATH)))
+
+// Now do what an agent does with that answer.
+await mkdir(dirname(join(project, SKILL_PATH)), { recursive: true })
+await writeFile(join(project, SKILL_PATH), offered.content)
+const installed = JSON.parse(said(await standalone.callTool({
+  name: 'figsnap_skill', arguments: { action: 'check', projectDir: project },
+})))
+check('once written, check calls it current',
+  installed.project?.status === 'current', JSON.stringify(installed.project))
+
+await writeFile(join(project, SKILL_PATH), offered.content + '\nan edit of my own\n')
+const edited = JSON.parse(said(await standalone.callTool({
+  name: 'figsnap_skill', arguments: { action: 'check', projectDir: project },
+})))
+check('and a hand-edited copy is called modified rather than quietly replaced',
+  edited.project?.status === 'modified', JSON.stringify(edited.project))
+
 // ------------------------------------------------------------------ resources
 //
 // The same designs, addressable instead of called for, so a client can
@@ -661,6 +705,20 @@ check('and to a token file of its own',
 check('and reading them started nothing', typeof paths.DEFAULT_PORT === 'number')
 
 panel.socket.close()
+await until(async () => (await (await fetch(`${BASE}/health`)).json()).panelConnected === false,
+  10_000, 'the panel to go')
+
+const afterPanel = await mcpClient({ FIGSNAP_MCP_URL: BASE, FIGSNAP_MCP_TOKEN: TOKEN })
+const withoutPanel = await afterPanel.callTool({
+  name: 'figsnap_skill', arguments: { action: 'check', projectDir: project },
+})
+check('a local tool answers with no panel attached, which is the point of it being local',
+  withoutPanel.isError !== true, said(withoutPanel).slice(0, 60))
+const needsPanel = await afterPanel.callTool({ name: 'figma_get_selection', arguments: {} })
+check('while a tool that needs Figma says the panel is closed', needsPanel.isError === true)
+await afterPanel.close()
+
+await rm(project, { recursive: true, force: true })
 daemon.kill('SIGTERM')
 await rm(HOME, { recursive: true, force: true })
 

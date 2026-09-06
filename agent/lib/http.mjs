@@ -13,6 +13,7 @@
 
 import { base64Bytes } from '../../shared/shape.mjs'
 import { TOOLS_BY_NAME, toolManifest } from './tools.mjs'
+import { skillTool } from './skill.mjs'
 
 /**
  * How large a tool call may be.
@@ -127,9 +128,28 @@ function shapeBatchEntry(entry) {
  * turned writing on. A harness running without permission prompts still cannot
  * get past it.
  */
+/**
+ * Tools answered here rather than in Figma, by name.
+ *
+ * The catalogue stays a mapping and nothing more, so the handler lives on this
+ * side rather than on the tool. test/contract.mjs checks that every tool
+ * calling itself local appears here, which is the drift this would otherwise
+ * invite.
+ */
+const LOCAL = { figsnap_skill: skillTool }
+
 export async function runTool({ plugin, gate, name, args }) {
   const tool = TOOLS_BY_NAME.get(name)
   if (tool === undefined) throw new Error(`Unknown tool: ${name}`)
+
+  // Before the gate and before the panel check, both of which are about a
+  // Figma file this tool never touches. A skill has to be installable while
+  // Figma is closed, which is when it is most likely to be wanted.
+  if (tool.local === true) {
+    const handler = LOCAL[name]
+    if (handler === undefined) throw new Error(`${name} is local but has no handler`)
+    return [{ type: 'text', text: JSON.stringify(await handler(tool.params(args ?? {})), null, 2) }]
+  }
 
   if (tool.mutates && !gate.writesAllowed()) {
     throw new Error(

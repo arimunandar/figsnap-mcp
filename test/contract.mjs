@@ -29,6 +29,7 @@ const check = (name, ok, detail = '') => {
 const code = await readFile(join(root, 'src/code.ts'), 'utf8')
 const tools = await readFile(join(root, 'agent/lib/tools.mjs'), 'utf8')
 const panel = await readFile(join(root, 'src/ui/main.ts'), 'utf8')
+const http = await readFile(join(root, 'agent/lib/http.mjs'), 'utf8')
 
 /** A `const NAME = 123` in a module that does not export it. */
 function constant(source, name) {
@@ -73,9 +74,26 @@ const PROBES = {
   ],
 }
 
+// A local tool is answered inside the daemon and the plugin has no part in it,
+// so it is not in this mapping at all. Stating that here is what stops the two
+// ideas being muddled later: `local` means "there is no command", and a tool
+// that claims both is a mistake this catches rather than a subtlety.
+const local = [...TOOLS_BY_NAME.values()].filter((tool) => tool.local === true)
+check('every local tool names no plugin command',
+  local.every((tool) => tool.command === undefined),
+  local.filter((tool) => tool.command !== undefined).map((tool) => tool.name).join())
+
+// The other half of local: the handler lives in http.mjs so the catalogue stays
+// a mapping, which means a tool can call itself local and reach nothing at all.
+const handlers = http.slice(http.indexOf('const LOCAL = {'), http.indexOf('export async function runTool'))
+check('and has a handler in http.mjs\u2019s LOCAL map',
+  local.every((tool) => handlers.includes(tool.name)),
+  local.filter((tool) => !handlers.includes(tool.name)).map((tool) => tool.name).join())
+
 const wanted = new Set()
 const dynamic = []
 for (const [name, tool] of TOOLS_BY_NAME) {
+  if (tool.local === true) continue
   if (typeof tool.command === 'string') {
     wanted.add(tool.command)
     continue
@@ -100,9 +118,9 @@ const unreachable = [...answered].filter((command) => !wanted.has(command)).sort
 check('and every case in that switch is reachable from a tool',
   unreachable.length === 0, unreachable.join())
 
-check('the 39 tools cover the whole switch',
-  toolManifest().length === 39 && answered.size === wanted.size,
-  `${toolManifest().length} tools reach ${wanted.size} of ${answered.size} cases`)
+check('the 40 tools cover the whole switch, the local one aside',
+  toolManifest().length === 40 && local.length === 1 && answered.size === wanted.size,
+  `${toolManifest().length} tools, ${local.length} local, reaching ${wanted.size} of ${answered.size} cases`)
 
 // ------------------------------------------------------------------- the caps
 //
