@@ -469,6 +469,11 @@ npm version patch          # writes package.json and the v0.1.1 tag
 git push --follow-tags
 ```
 
+`npm version` also runs `scripts/sync-server-json.mjs`, which copies the new
+version into `server.json`'s two version fields and stages it, so all three end
+up in the same commit. The workflow refuses a release where they disagree —
+which is how 0.2.0 was caught before it reached the registry.
+
 `.github/workflows/publish.yml` picks the tag up, refuses it if it disagrees with
 `package.json`, and publishes with provenance over OIDC — no token exists to
 leak, which matters because npm is restricting tokens that bypass 2FA (account
