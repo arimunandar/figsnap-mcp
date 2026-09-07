@@ -229,7 +229,11 @@ export const TOOLS = [
         },
         selection: { type: 'boolean', description: 'Extract every layer the designer has selected, not just the first.' },
         saved: { type: 'boolean', description: 'Extract the designer’s saved set. Narrow it with folder.' },
-        folder: { type: 'string', description: 'With saved: true, one folder of it. "" is the root.' },
+        folder: {
+          type: 'string',
+          description:
+            'One folder of the saved set, with saved: true. "" is the root. This is a folder in the panel, not a directory on disk — nothing here writes files; ask for pngData and write the bytes yourself.',
+        },
         formats: {
           type: 'array',
           items: { type: 'string', enum: TOOL_FORMATS },

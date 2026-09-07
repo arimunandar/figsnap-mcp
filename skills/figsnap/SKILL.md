@@ -1,6 +1,6 @@
 ---
 name: figsnap
-description: Use when reading a Figma design through figsnap-mcp or implementing one as code — especially iOS/UIKit. Covers which tool to reach for, the figmaCss→UIKit translations Dev Mode CSS silently loses, matching the artboard to a simulator, exporting icons and images, and bundling the design's fonts.
+description: Use when reading a Figma design through figsnap-mcp or implementing one as code — especially iOS/UIKit. Covers which tool to reach for, which UIKit component a node should become, the figmaCss→UIKit translations Dev Mode CSS loses, the places it contradicts the render outright, matching the artboard to a simulator, wrapping rows that outgrow their width, exporting icons and images, bundling the design's fonts, and measuring the result in points.
 ---
 
 # Reading and implementing a Figma design with figsnap-mcp
@@ -56,6 +56,88 @@ not guessed. Getting them wrong is the usual reason a build "looks close but is 
 With these applied, geometry matched the Figma render to **0.0pt** on borders and card
 edges, and text line pitch to 0.0pt.
 
+## Choosing the UIKit component
+
+Decide this from the node before writing any numbers. `figma_get_children` gives
+the type and the repeats; `figmaCss` gives the layout mode.
+
+| What the node is | Use | Not |
+|---|---|---|
+| FRAME, auto layout, `flex-direction: column` | `UIStackView` vertical | a wrapping flow — the design means a stack |
+| FRAME, auto layout, `flex-direction: row` | a horizontal-first flow container | `UIStackView`, which cannot wrap |
+| FRAME with absolutely positioned children (`left:`/`top:`), or children that overlap | frame-based subviews | a stack — it cannot express overlap |
+| TEXT | `UILabel` | `UITextView`, unless the copy needs selection or links |
+| TEXT that looks like a placeholder in a bordered box | `UITextField` | a `UILabel` that cannot be typed into |
+| Node with an image fill, or vector-only | `UIImageView` from an exported asset | reconstructing the paths as views |
+| Circle avatar (`border-radius` ≥ half the width) | `UIImageView`, `cornerRadius = width / 2` | a mask layer |
+| Pill or chip containing icon + label, one of a set highlighted | `UIButton`/`UIControl` per chip, selection held in the view controller | `UISegmentedControl`, unless it actually looks like one |
+| A single pill with icon + label | `UIButton` | a tap gesture on a `UIView`, which gets no highlight state for free |
+| Thin full-width rectangle, 1–8pt tall | `UIView` with a height constraint | a stack separator, which you cannot colour per instance |
+| Circle on a shadow, floating over content | `UIButton` outside the scroll view | a cell accessory |
+| Content taller than the artboard | `UIScrollView` | a static screen — see below |
+
+**Two rules do most of the work.**
+
+*Repeats mean reuse.* If a subtree appears more than once — two feed cards with
+the same structure — build it once and instantiate it, taking the differences as
+parameters. If the real screen would show an unbounded number of them, it is a
+`UITableView` or `UICollectionView` with one cell type, not hand-stacked views.
+An `INSTANCE` node is Figma saying the same thing; `figma_component_properties`
+gives the variants, which become that view's configuration.
+
+*Scrolling is derivable, not a guess.* Add the content frame's `top` to its
+height and compare with the artboard: a 664pt column at `top: 196` in an 812pt
+frame is 860, so the screen scrolls by 48pt. Put the content in a
+`UIScrollView`, keep the chrome and any floating button outside it, and screenshot
+at `contentOffset` zero when comparing.
+
+Match the appearance the design draws, not the semantics of the nearest system
+control. A tab row drawn as rounded chips is chips; reaching for
+`UISegmentedControl` because it is "a tab row" loses the design.
+
+## figmaCss can contradict the render, not just omit
+
+The table above is about information CSS *drops*. Worse happens: on one screen
+`figmaCss` reported properties the render does not paint, and omitted ones it does.
+
+- A card came back as `border: 1px solid #EDEEF0`. The render is pure white at
+  that card's top **and** left edge — there is no border. The hairline visible
+  just below it belonged to the divider underneath, which is what makes this easy
+  to "confirm" wrongly.
+- A row came back as `background: #FFFFFF` with no stroke. The render is a flat
+  `#FBFBFF` with a ~1pt `#C9C1FF` border, edge samples peaking at `(202,194,255)`.
+
+So for any fill or stroke that carries visual weight, **sample the PNG** rather
+than trusting the declaration:
+
+```python
+from PIL import Image
+render = Image.open("figma.png").convert("RGB")   # exported at scale 3
+at = lambda xpt, ypt: render.getpixel((int(xpt*3), int(ypt*3)))
+at(180, 349)   # is that reported border actually painted?
+at(200, 557)   # what colour is this box really?
+```
+
+Sample two or three points inside a fill to tell flat from gradient, and sample
+one pixel either side of an edge to tell a stroke from anti-aliasing.
+
+## Getting bytes out of Figma
+
+There is no tool that writes files. `figma_extract`'s `folder` argument is **not**
+a filesystem path — it narrows `saved: true` to one folder of the designer's
+curated set. To put an asset on disk, ask for the bytes and write them yourself.
+`pngData` is off the MCP schema but the daemon's HTTP relay accepts it, which
+also keeps a 400 kB base64 string out of the transcript:
+
+```bash
+curl -s -X POST http://127.0.0.1:3058/tool \
+  -H 'content-type: application/json' \
+  -H "x-figsnap-token: $(cat ~/.figsnap-mcp/agent-token)" \
+  -d '{"name":"figma_extract","arguments":{"nodeId":"1:23","formats":["pngData"],"scale":3}}'
+```
+
+The header is `x-figsnap-token`, not `Authorization`.
+
 ## Icons and images
 
 `figma_extract` already returns icons as real SVG — clean paths, correct stroke width —
@@ -75,6 +157,41 @@ SVG in a frame-sized canvas offset by `(frame - glyph) / 2`.
 | PNG @2x/@3x | any image fill, layer or background blur, non-normal blend mode, text baked into the artwork, or an SVG too large to be sane |
 | @1x | only for macOS or legacy iPad — dead weight on iOS |
 
+Triggers that came up in practice, all PNG: a decorative background pattern of
+sixty rotated rectangles over a gradient; the design's own mock status bar, whose
+signal and battery glyphs are not worth rebuilding; a multi-colour brand mark
+used at two fixed sizes.
+
+**Namespace assets per screen.** Icon names repeat across screens at different
+sizes — `chat-bubble-line` was 24pt on one and 17pt on another. One asset
+catalogue with unprefixed names means the second screen silently resizes the
+first one's icons. Prefix per screen and the collision cannot happen.
+
+Also remember `@2x`/`@3x` slots in `Contents.json`. A lone PNG with no scale
+declared is treated as `@1x` and renders at triple size.
+
+## Horizontal-first layout, and wrapping
+
+UIKit has no wrapping stack. `UIStackView` distributes along one axis and never
+breaks a line, so a row either compresses or overflows once its content grows.
+A flow container that lays children left to right and wraps needs writing:
+measure each child with `systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)`
+so its own internal Auto Layout still decides its size, position by frame, and
+re-align each finished row on the cross axis once its height is known.
+
+**The trap: such a container must report an intrinsic width.** A flow view nested
+in another flow view is measured before it has bounds, and returning
+`noIntrinsicMetric` for width collapses it to zero — every child then piles up at
+the origin. Solve with an unbounded width when `bounds.width` is 0 (unbounded
+means one row, which is the hug width Figma states for these groups) and report
+that. One missing intrinsic width produced four separate visible symptoms:
+overlapping labels, a badge on top of a date, and clipped counts in two places.
+
+Apply it to rows only. Check the design before assuming: one screen had 45 row
+containers to 17 column, and **no** container using `flex-wrap` at all — so
+wrapping is a robustness choice for the rows, while the columns stay columns.
+Forcing a genuine vertical stack horizontal breaks the match.
+
 ## Fonts
 
 Read the family off `figmaCss` and check it is actually on the device. Design systems
@@ -86,12 +203,34 @@ Bundle the real font, register it in `UIAppFonts`, and address faces by **PostSc
 `Inter SemiBold`) and asking by family + trait picks the wrong face. Make a missing font
 assert rather than fall back — a silent fallback makes a mismatch look like a match.
 
-Measured on one screen: correcting layout alone left 9.96% of pixels differing; bundling the
-real font took it to 6.89%, with the remainder being Figma-vs-CoreText glyph rasterisation.
+Measured on one screen: correcting layout alone left 9.96% of pixels differing;
+bundling the real font took it to 6.89%, with the remainder being
+Figma-vs-CoreText glyph rasterisation. Check **every** family the screen uses —
+one design used Inter for text and **Lato** for numerals, and leaving Lato
+unbundled left that one row 16.2% different while its position was exact to
+0.33pt. Make the fallback assert or log, so a substitution is visible.
+
+The design's own status bar is often a mock inside the artboard. Hide the real
+one (`prefersStatusBarHidden`) so those 40pt are yours to place, and export the
+mock rather than rebuilding its glyphs.
 
 ## Verify, don't assume
 
-Render the node with `figma_export_png`, screenshot the running app at the same scale, and
-compare. Row-wise ink profiling of a text column gives line pitch and border positions in
-points, which turns "looks off" into a number. Check that non-text regions diff to ~0%
-before blaming anything else: if borders and backgrounds are exact, what is left is type.
+Render the node with `figma_export_png`, screenshot the running app at the same
+scale, and compare. Two measurements, in this order:
+
+1. **Text-free regions first.** Margins, dividers, the gaps between elements, any
+   flat band. These should reach **0.00%** differing. Until they do, the problem
+   is layout and looking at glyphs is a distraction.
+2. **Landmarks, in points.** Find rows that are almost entirely one known colour
+   — a divider, a border, the bottom edge of a header image — and report their y
+   in points. Row-wise ink profiling does the same for text line pitch. This is
+   what turns "looks off" into "24.0 against 16.67".
+
+Screenshot at `contentOffset` zero. A scroll view that has bounced by 9pt makes
+every landmark wrong and nothing looks like the cause.
+
+Two screens measured this way reached 0.00% on every structural edge, fill and
+margin, with the entire remaining difference inside glyphs — Figma's text engine
+against CoreText, which no code change removes. Expect a floor of a few percent
+of pixels and judge the geometry, not the total.
