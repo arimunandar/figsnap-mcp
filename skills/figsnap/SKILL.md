@@ -64,7 +64,7 @@ the type and the repeats; `figmaCss` gives the layout mode.
 | What the node is | Use | Not |
 |---|---|---|
 | FRAME, auto layout, `flex-direction: column` | `UIStackView` vertical | a wrapping flow — the design means a stack |
-| FRAME, auto layout, `flex-direction: row` | a horizontal-first flow container | `UIStackView`, which cannot wrap |
+| FRAME, auto layout, `flex-direction: row` | `UIStackView` horizontal; a stack-composed wrapping row where the content can outgrow the width | a frame-positioning flow layout |
 | FRAME with absolutely positioned children (`left:`/`top:`), or children that overlap | frame-based subviews | a stack — it cannot express overlap |
 | TEXT | `UILabel` | `UITextView`, unless the copy needs selection or links |
 | TEXT that looks like a placeholder in a bordered box | `UITextField` | a `UILabel` that cannot be typed into |
@@ -172,25 +172,55 @@ declared is treated as `@1x` and renders at triple size.
 
 ## Horizontal-first layout, and wrapping
 
-UIKit has no wrapping stack. `UIStackView` distributes along one axis and never
-breaks a line, so a row either compresses or overflows once its content grows.
-A flow container that lays children left to right and wraps needs writing:
-measure each child with `systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)`
-so its own internal Auto Layout still decides its size, position by frame, and
-re-align each finished row on the cross axis once its height is known.
+**Prefer `UIStackView`, including for the rows that wrap.** A stack cannot wrap
+by itself — `axis` picks one direction and a stack never breaks a line — but it
+does not have to be replaced to get wrapping. Compose it: a **vertical**
+`UIStackView` whose arranged subviews are **horizontal** `UIStackView`s, one per
+row, with the line breaks recomputed when the available width changes.
 
-**The trap: such a container must report an intrinsic width.** A flow view nested
-in another flow view is measured before it has bounds, and returning
-`noIntrinsicMetric` for width collapses it to zero — every child then piles up at
-the origin. Solve with an unbounded width when `bounds.width` is 0 (unbounded
-means one row, which is the hug width Figma states for these groups) and report
-that. One missing intrinsic width produced four separate visible symptoms:
-overlapping labels, a badge on top of a date, and clipped counts in two places.
+```swift
+final class WrapStackView: UIStackView {          // axis = .vertical
+    private var flowedFor: CGFloat = -1           // width the rows were built for
+    override func layoutSubviews() {
+        if bounds.width > 0, abs(bounds.width - flowedFor) > 0.5 {
+            reflow(width: bounds.width)           // rebuild the row stacks
+        }
+        super.layoutSubviews()
+    }
+}
+```
 
-Apply it to rows only. Check the design before assuming: one screen had 45 row
-containers to 17 column, and **no** container using `flex-wrap` at all — so
-wrapping is a robustness choice for the rows, while the columns stay columns.
-Forcing a genuine vertical stack horizontal breaks the match.
+Three things this gets right that a hand-rolled flow does not. Every child stays
+inside Auto Layout, so the stack's own spacing, alignment and hugging still
+apply. Measuring a child is just
+`systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)`, which respects its
+internal constraints. And there is no intrinsic size to fake: a flow that
+positions children by frame must report an intrinsic **width**, or a nested one
+is measured before it has bounds, collapses to zero, and piles every child at the
+origin — that single omission produced four separate visible symptoms on one
+screen (overlapping labels, a badge over a date, clipped counts in two places).
+
+Guard the reflow on the width actually changing. Rebuilding the rows mutates the
+hierarchy, and doing it on every layout pass loops. Detach the items from a row
+before tearing the row down, or they go with it. And note `UIStackView`'s
+`init(coder:)` is non-failable, unlike `UIView`'s, so the override cannot be
+`init?`.
+
+**Reserve the wrapping variant for rows that might overflow** — a handle beside a
+badge, a stats row, a chip row, a set of counted actions. Everything else is a
+plain `UIStackView`. On one screen that was five wrapping rows to six plain ones,
+and swapping a frame-based flow for this composed one moved 0.001% of pixels: the
+two are equivalent at the design's own width.
+
+Check the design before assuming any of it. One screen had 45 row containers to
+17 column and used `flex-wrap` **zero** times, so wrapping is a robustness choice
+for its rows while the columns stay columns. Forcing a genuine vertical stack
+horizontal breaks the match.
+
+One tension to decide deliberately: a container pinned to the design's stated
+height will *clip* a row that wraps. Fixed height is right for a pixel
+comparison; hugging is right for a screen that must survive longer content. Pick
+per container and say which you picked.
 
 ## Fonts
 
