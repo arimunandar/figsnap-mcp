@@ -293,6 +293,10 @@ switched off still comes back as `border: 1px solid`. A stroke here carries both
 outside the bounds while UIKit draws borders inside them, and an effect carries
 `uikitShadowRadius`, which is half the blur.
 
+One limit: a gradient paint reports its type, opacity and `painted` flag but not
+its stops, so you learn that a gradient is there without being able to reproduce
+it. Read those colours off `figma_export_png` for now.
+
 `figsnap_skill` is the odd one out: the plugin has no part in it, so it answers
 with Figma closed. `check` says whether this project has the skill this package
 ships — `missing`, `current`, or `modified` if you have edited your copy, which
