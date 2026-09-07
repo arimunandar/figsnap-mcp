@@ -97,12 +97,13 @@ control. A tab row drawn as rounded chips is chips; reaching for
 
 ## The structure a screen has to be built in
 
-On a team with an iOS knowledge base, **read it before writing Swift** — here
-that is `tuntun-ios for cell`, `for viewcontroller`, and `q rules`. It settles
-things a Figma file cannot, and it turned out to be the source of rules that
-otherwise look like preferences (horizontal-first layout is one).
+A Figma file says nothing about component boundaries, and the default is wrong:
+one view controller holding the whole screen renders correctly and is
+unmaintainable. If the project states its own conventions — a knowledge base, a
+CONTRIBUTING file, a linter config, or simply an existing screen to copy — read
+them before writing Swift, because they settle what the design cannot.
 
-What it required that is easy to get wrong:
+Failing that, these are the ones that matter, and they are easy to get wrong:
 
 - **A repeated card is a table row, not a stacked view.** Build the feed as a
   `UITableView`: the profile block, divider and tabs are its `tableHeaderView`,
@@ -115,16 +116,18 @@ What it required that is easy to get wrong:
 - **Cells:** `static let reuseIdentifier`, all subviews built in `init`,
   `configure` only assigns values and toggles `isHidden`, `prepareForReuse()`
   clears state, and a cache check skips identical data.
-- **Zero computation in `cellForRowAt`.** Every string, height and flag arrives
-  pre-computed from the presenter. Row heights come from the ViewData, and
+- **Zero computation in `cellForRowAt`.** Every string, height and flag is
+  computed before the cell is asked for it — in a presenter, a view model, or
+  whatever the project calls that layer. Row heights come from the ViewData, and
   `estimatedRowHeight` is the average card height rather than the default 44.
-- Line limits bite: 30 per function, 300 per type, 400 per file. Composing a
-  screen out of components satisfies them naturally; one big view controller
-  does not.
+- If the project sets line limits, they bite — 30 per function, 300 per type and
+  400 per file is a common set. Composing a screen out of components satisfies
+  them without trying; one view controller holding everything cannot.
 
-Finish with the team's linter — `tuntun-ios lint <files>` — and clear P0s. On a
-freshly built screen it caught a raw `UIColor.black` used for a shadow (P0, the
-design system has a token) and a missing scene accessibility identifier.
+Finish with whatever linter the project has, and clear its blocking findings.
+On a freshly built screen that caught two things a screenshot cannot show: a raw
+`UIColor.black` behind a shadow where the design system has a token for it, and
+no accessibility identifier on the scene root, which is what UI tests wait on.
 
 ### Three UIStackView traps this structure walks into
 
@@ -237,9 +240,9 @@ exporter understands, and no way to tell a vector glyph from a rastered chart.
 So: `icon-profile-share-box-line-17` and `icon-profile-share-box-line-24`, but
 plain `icon-orderbook-moon-line` because there is only one of it.
 
-**Expand abbreviations.** `chev` → `arrow-down`, `fab-edit` → `compose`,
-`logo-emiten` → `logo-orderbook-issuer-bbca`. The exporter knows what `emiten`
-meant; nobody else does.
+**Expand abbreviations.** `chev` → `arrow-down`, `fab-edit` → `compose`. Domain
+jargon ages worst of all: whoever exported it knew what the term meant, and
+nobody reading the catalogue months later will.
 
 **Name for what the glyph is, not what the layer is called.** One icon was
 `keyboard_arrow_up` in Figma and draws a right-pointing chevron. The designer's
