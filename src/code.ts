@@ -1,5 +1,6 @@
 // Main thread: full access to the figma API, no DOM and no network.
 import { renderFigmaCss } from './figma-css'
+import { buildIosSpec } from './ios-spec'
 import { AGENT_URL } from './daemon'
 import { FINDABLE_TYPES } from '../shared/nodes.mjs'
 
@@ -2905,6 +2906,8 @@ async function handleRequest(command: string, params: Record<string, unknown>): 
       return setLayoutSizing(params)
     case 'list_library':
       return listLibrary(params)
+    case 'ios_spec':
+      return buildIosSpec(await resolveScene(params.nodeId), params.scale)
     case 'apply_style':
       return applyStyle(params)
     case 'bind_variable':

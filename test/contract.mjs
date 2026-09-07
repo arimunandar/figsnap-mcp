@@ -118,8 +118,8 @@ const unreachable = [...answered].filter((command) => !wanted.has(command)).sort
 check('and every case in that switch is reachable from a tool',
   unreachable.length === 0, unreachable.join())
 
-check('the 40 tools cover the whole switch, the local one aside',
-  toolManifest().length === 40 && local.length === 1 && answered.size === wanted.size,
+check('the 41 tools cover the whole switch, the local one aside',
+  toolManifest().length === 41 && local.length === 1 && answered.size === wanted.size,
   `${toolManifest().length} tools, ${local.length} local, reaching ${wanted.size} of ${answered.size} cases`)
 
 // ------------------------------------------------------------------- the caps

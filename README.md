@@ -44,7 +44,7 @@ would never sign in to.
 
 So: **no ACP client, no harness discovery, no session store, no relay, no
 accounts, no chat, no API browser, no code-export UI.** What is left is the
-extraction engine, the 40 tools, and a panel with three panes.
+extraction engine, the 41 tools, and a panel with three panes.
 
 Figsnap is not modified by any of this, and the two can run side by side — this
 daemon is on port **3058** with its token in `~/.figsnap-mcp/agent-token`, where
@@ -261,7 +261,7 @@ manager. Both are described below.
 
 ## The tools
 
-40 of them: 13 read Figma, 26 write to it, and one is answered in the daemon.
+41 of them: 14 read Figma, 26 write to it, and one is answered in the daemon.
 The **Tools** pane lists them all with the writing ones marked; `GET /tools` is
 the same list as JSON.
 
@@ -271,7 +271,7 @@ rather than a prompt the agent can talk past. A harness running with permission
 prompts disabled still cannot get past it. `--allow-edits` opens the same gate
 from the terminal, for when the work is happening there.
 
-Two tools fold thirteen plugin commands into one argument each, because 40 tool
+Two tools fold thirteen plugin commands into one argument each, because 41 tool
 descriptions already cost real context on every request:
 
 - `figma_extract` takes `nodeId`, or `nodeIds`, `urls`, `selection: true`,
@@ -281,6 +281,17 @@ descriptions already cost real context on every request:
 
 A picture comes back as a real image block, never as base64 in a text field —
 that is what `figma_export_png` is for, one node at a time.
+
+`figma_ios_spec` answers with the properties Figma actually holds rather than
+with CSS, in points: per-axis sizing, auto layout and its padding, stroke weight
+and alignment, corner smoothing, effects, the text block — and every fill and
+stroke marked `painted` or not. Reach for it when the answer becomes code.
+`figmaCss` describes what a node would look like on the web, which drops what an
+implementation needs and also reports paint that is never painted: a stroke
+switched off still comes back as `border: 1px solid`. A stroke here carries both
+`layoutFrame` and `visualFrame`, because a CENTER stroke puts half its weight
+outside the bounds while UIKit draws borders inside them, and an effect carries
+`uikitShadowRadius`, which is half the blur.
 
 `figsnap_skill` is the odd one out: the plugin has no part in it, so it answers
 with Figma closed. `check` says whether this project has the skill this package
@@ -319,7 +330,7 @@ shared/                nodes.mjs (findable types), shape.mjs (what a body means)
 agent/
   index.mjs            the daemon: WS server, HTTP server, the Edits gate
   mcp-stdio.mjs        the MCP server; a stateless proxy to the daemon
-  lib/tools.mjs        the 40 tools — one command each, no logic in between
+  lib/tools.mjs        the 41 tools — one command each, no logic in between
   lib/skill.mjs        the skill on disk: the one tool answered without Figma
   lib/plugin-socket.mjs  the panel socket: origin check, token, request/response
   lib/http.mjs         /health, /tools, /tool

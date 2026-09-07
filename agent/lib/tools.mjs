@@ -1087,6 +1087,30 @@ export const TOOLS = [
     params: (args) => args,
   },
 
+  {
+    name: 'figma_ios_spec',
+    title: 'The design as node properties',
+    description:
+      'One node and its children as the properties Figma actually holds, in points: per-axis sizing, auto layout with its padding, stroke weight and alignment, corner smoothing, effects, the whole text block, and every fill and stroke marked with whether it is painted.\n\n' +
+      'Read this rather than figmaCss when the answer becomes code. Dev Mode CSS answers what a node would look like on the web, which drops what an implementation needs \u2014 which side of the bounds a stroke sits on, whether a height was authored or measured, whether the corners are smoothed \u2014 and it also reports paint that is never painted: a stroke switched off still comes back as "border: 1px solid". Here a fill or stroke carries `painted`, so a border that is not drawn cannot be mistaken for one that is.\n\n' +
+      'A stroke also reports layoutFrame and visualFrame, because a CENTER stroke puts half its weight outside the bounds and UIKit draws borders inside them. Effects report uikitShadowRadius, which is half the blur. And the answer names the scale it read: a 750-wide artboard is a 375pt design drawn at 2x, and treating it as points doubles every number silently.',
+    mutates: false,
+    command: 'ios_spec',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        nodeId: nodeIdArgument,
+        scale: {
+          type: 'number',
+          minimum: 0.01,
+          description: 'The scale the artboard was drawn at. Default: inferred from the root width against the widths a phone actually has, and the answer says which it used.',
+        },
+      },
+      additionalProperties: false,
+    },
+    params: (args) => args,
+  },
+
   // The one tool the plugin has no part in. `local` says so: it is answered in
   // the daemon, so it needs neither the Edits gate nor a connected panel, and
   // test/contract.mjs leaves it out of the command mapping rather than looking

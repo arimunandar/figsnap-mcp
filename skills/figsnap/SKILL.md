@@ -14,8 +14,12 @@ Walking the tree costs a round trip per level and returns every sibling. Prefer,
 3. `figma_find_nodes` — to locate something by type, name or the words in it. One call
    instead of a walk.
 4. `figma_get_children` — one branch at a time, when you must walk.
-5. `figma_extract` — the numbers. `figmaCss` is the format to read geometry and type from.
-6. `figma_export_png` — look at it. Do this before writing code; a description is not a design.
+5. `figma_ios_spec` — the node's own properties, in points, when the answer
+   becomes code. Per-axis sizing, stroke alignment, corner smoothing, the text
+   block, and every fill and stroke marked `painted`.
+6. `figma_extract` — the numbers as Dev Mode CSS. Good for geometry; see the
+   warning below before trusting it about paint.
+7. `figma_export_png` — look at it. Do this before writing code; a description is not a design.
 
 `figma_list_library` before "make it match our button": instantiating the real component
 or binding the real variable survives a redesign where a copied hex does not.
@@ -159,8 +163,11 @@ The table above is about information CSS *drops*. Worse happens: on one screen
 - A row came back as `background: #FFFFFF` with no stroke. The render is a flat
   `#FBFBFF` with a ~1pt `#C9C1FF` border, edge samples peaking at `(202,194,255)`.
 
-So for any fill or stroke that carries visual weight, **sample the PNG** rather
-than trusting the declaration:
+`figma_ios_spec` exists for this: it reports the node's own properties and marks
+every fill and stroke `painted` or not, so a border that is never drawn cannot be
+mistaken for one that is. Where it does not reach — a gradient's stops, a blend
+mode, anything you want to confirm independently — **sample the PNG** rather than
+trusting a declaration:
 
 ```python
 from PIL import Image

@@ -147,6 +147,66 @@ check('unsave removes exactly one',
 // is a reload rather than a round trip: a second plugin, a second daemon, the
 // same storage.
 
+// ------------------------------------------------------- the iOS node spec
+//
+// The reason this exists: figmaCss reports Dev Mode CSS, which both drops
+// properties an implementation needs and, worse, describes paint that is not
+// painted. So this reads the node's own properties instead.
+
+// A stroke that exists on the node but is switched off. Dev Mode CSS reports it
+// as `border: 1px solid …`; the render paints nothing.
+card.strokes = [{ type: 'SOLID', color: { r: 0.93, g: 0.93, b: 0.94 }, opacity: 1, visible: false }]
+card.strokeWeight = 1
+card.strokeAlign = 'CENTER'
+card.cornerSmoothing = 0.6
+card.layoutMode = 'VERTICAL'
+card.layoutSizingHorizontal = 'FILL'
+card.layoutSizingVertical = 'HUG'
+card.itemSpacing = 12
+card.paddingTop = 8
+card.paddingRight = 16
+card.paddingBottom = 8
+card.paddingLeft = 16
+card.effects = [{ type: 'DROP_SHADOW', radius: 12, spread: 0, offset: { x: 0, y: 4 },
+                  color: { r: 0, g: 0, b: 0, a: 0.24 }, visible: true }]
+card.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 }, opacity: 1, visible: true }]
+label.lineHeight = { unit: 'PIXELS', value: 24 }
+label.letterSpacing = { unit: 'PERCENT', value: -3 }
+label.textTruncation = 'ENDING'
+label.maxLines = 4
+label.layoutSizingHorizontal = 'FILL'
+
+const spec = parsed(await plugin.tool('figma_ios_spec', { nodeId: '1:2' }))
+const root = spec.root ?? {}
+const kid = (root.children ?? [])[0] ?? {}
+
+check('a stroke that is switched off is reported as not painted',
+  root.stroke?.painted === false, JSON.stringify(root.stroke))
+check('and its weight and alignment come through, which CSS cannot say',
+  root.stroke?.weight === 1 && root.stroke?.align === 'CENTER', JSON.stringify(root.stroke))
+check('a CENTER stroke reports both the layout and the visual frame',
+  root.stroke?.visualFrame?.width === root.frame?.width + 1, JSON.stringify(root.stroke?.visualFrame))
+check('per-axis sizing survives, where CSS flattens it to flex',
+  root.sizing?.horizontal === 'FILL' && root.sizing?.vertical === 'HUG', JSON.stringify(root.sizing))
+check('auto layout comes through with its padding and spacing',
+  root.layout?.mode === 'VERTICAL' && root.layout?.itemSpacing === 12 &&
+  root.layout?.padding?.leading === 16, JSON.stringify(root.layout))
+check('corner smoothing is reported, so .continuous is a decision not a guess',
+  root.corner?.smoothing === 0.6, JSON.stringify(root.corner))
+check('a shadow carries the UIKit radius as half the Figma blur',
+  root.effects?.[0]?.uikitShadowRadius === 6, JSON.stringify(root.effects))
+check('a painted fill is reported as painted, with its hex',
+  root.fills?.[0]?.painted === true && root.fills?.[0]?.hex === '#FFFFFF', JSON.stringify(root.fills))
+check('text reports the line height Figma asked for',
+  kid.text?.lineHeight?.value === 24 && kid.text?.lineHeight?.unit === 'PIXELS', JSON.stringify(kid.text))
+check('and letter spacing in the unit Figma stated',
+  kid.text?.letterSpacing?.unit === 'PERCENT' && kid.text?.letterSpacing?.value === -3,
+  JSON.stringify(kid.text?.letterSpacing))
+check('and the truncation an implementation turns into numberOfLines',
+  kid.text?.truncation === 'ENDING' && kid.text?.maxLines === 4, JSON.stringify(kid.text))
+check('the answer names the scale it read the geometry at',
+  spec.scale === 1, JSON.stringify({ scale: spec.scale, device: spec.device }))
+
 await plugin.stop()
 plugin = await startPlugin({ pageChildren: [card, label], storage })
 const reopened = await plugin.tool('figma_list_saved')
