@@ -95,6 +95,55 @@ Match the appearance the design draws, not the semantics of the nearest system
 control. A tab row drawn as rounded chips is chips; reaching for
 `UISegmentedControl` because it is "a tab row" loses the design.
 
+## The structure a screen has to be built in
+
+On a team with an iOS knowledge base, **read it before writing Swift** — here
+that is `tuntun-ios for cell`, `for viewcontroller`, and `q rules`. It settles
+things a Figma file cannot, and it turned out to be the source of rules that
+otherwise look like preferences (horizontal-first layout is one).
+
+What it required that is easy to get wrong:
+
+- **A repeated card is a table row, not a stacked view.** Build the feed as a
+  `UITableView`: the profile block, divider and tabs are its `tableHeaderView`,
+  each card is a row, and the band Figma draws between cards is a section footer.
+  A `UIScrollView` full of stacked views renders identically and is the wrong
+  component.
+- **Every reusable component is its own `UIView` subclass in its own file**, with
+  a `configure(_:)` taking a separate `{Component}ViewData` **struct** — never
+  nested in the view, and never a domain model.
+- **Cells:** `static let reuseIdentifier`, all subviews built in `init`,
+  `configure` only assigns values and toggles `isHidden`, `prepareForReuse()`
+  clears state, and a cache check skips identical data.
+- **Zero computation in `cellForRowAt`.** Every string, height and flag arrives
+  pre-computed from the presenter. Row heights come from the ViewData, and
+  `estimatedRowHeight` is the average card height rather than the default 44.
+- Line limits bite: 30 per function, 300 per type, 400 per file. Composing a
+  screen out of components satisfies them naturally; one big view controller
+  does not.
+
+Finish with the team's linter — `tuntun-ios lint <files>` — and clear P0s. On a
+freshly built screen it caught a raw `UIColor.black` used for a shadow (P0, the
+design system has a token) and a missing scene accessibility identifier.
+
+### Three UIStackView traps this structure walks into
+
+**A required height constraint on a view that can be hidden.** A stack forces a
+hidden arranged subview to zero size at required priority; a required height then
+conflicts, and what compresses is *something else* — here a hidden 46pt row made
+a sibling **title label collapse to nothing**, two cards away from the cause.
+Give any hideable view a height at priority 999.
+
+**Pinning a fixed-height cell's content on all four edges.** Pin top, leading and
+trailing only. With the bottom pinned too, the stack squeezes its contents to
+reach the row height and the damage looks like a text bug; unpinned, a mismatch
+shows as a gap, which is diagnosable.
+
+**Not deciding what yields.** When a card's content and its stated height are
+equal to the point, something must absorb any error. Say which: text gets
+`.required` compression resistance, and the authored fixed height gets 999. Left
+unsaid, the stack picks — and it picks the text.
+
 ## figmaCss can contradict the render, not just omit
 
 The table above is about information CSS *drops*. Worse happens: on one screen
