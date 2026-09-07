@@ -202,9 +202,7 @@ screen (overlapping labels, a badge over a date, clipped counts in two places).
 
 Guard the reflow on the width actually changing. Rebuilding the rows mutates the
 hierarchy, and doing it on every layout pass loops. Detach the items from a row
-before tearing the row down, or they go with it. And note `UIStackView`'s
-`init(coder:)` is non-failable, unlike `UIView`'s, so the override cannot be
-`init?`.
+before tearing the row down, or they go with it.
 
 **Reserve the wrapping variant for rows that might overflow** — a handle beside a
 badge, a stats row, a chip row, a set of counted actions. Everything else is a
@@ -221,6 +219,24 @@ One tension to decide deliberately: a container pinned to the design's stated
 height will *clip* a row that wraps. Fixed height is right for a pixel
 comparison; hugging is right for a screen that must survive longer content. Pick
 per container and say which you picked.
+
+**Frames and stack helpers do not mix quietly.** A helper that sets
+`translatesAutoresizingMaskIntoConstraints = false` — which every stack inside a
+stack wants — silently discards any frame you then assign. The pieces Figma
+positions absolutely still need frames, so set that property back to `true` for
+those. The symptom is a whole subtree at the wrong offset with no constraint
+warnings to explain it.
+
+**Convert one container at a time, and measure after each.** Turning a screen
+that already measured exact into stacks all at once took it from 4.23% to 29%
+differing, with at least two interacting causes and no way to attribute either.
+Reverting to the verified build and converting a single container reproduced
+**0 pixels moved**, which is the only result that tells you the conversion was
+faithful. Keep the verified build on disk to diff against; a bit-identical
+screenshot is the pass condition, not "it still looks right".
+
+Also note `UIStackView`'s `init(coder:)` is non-failable, unlike `UIView`'s, so
+an override cannot be `init?`.
 
 ## Fonts
 
