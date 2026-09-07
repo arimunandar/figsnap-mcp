@@ -219,6 +219,54 @@ first one's icons. Prefix per screen and the collision cannot happen.
 Also remember `@2x`/`@3x` slots in `Contents.json`. A lone PNG with no scale
 declared is treated as `@1x` and renders at triple size.
 
+## Naming the assets you export
+
+Exports accumulate fast — three screens produced 33 imagesets here — and without
+a convention you end up with three competing schemes, abbreviations only the
+exporter understands, and no way to tell a vector glyph from a rastered chart.
+
+**`<type>-<scope>-<subject>[-<size>]`**, kebab-case:
+
+| Segment | Values | Notes |
+|---|---|---|
+| `type` | `icon`, `logo`, `img`, `bg` | `icon` is a single-colour vector glyph; `logo` a brand mark; `img` rastered artwork or a data snapshot; `bg` decoration |
+| `scope` | the screen it was exported for | `profile`, `orderbook`, … Not a two-letter abbreviation: `pc-` and `ob-` are unreadable a week later |
+| `subject` | the designer's own glyph name | `heart-line`, `share-box-line`, `verify-fill` — the `-line`/`-fill` pair is real information, keep it |
+| `size` | points | **Only** when the same subject exists at more than one size within a scope |
+
+So: `icon-profile-share-box-line-17` and `icon-profile-share-box-line-24`, but
+plain `icon-orderbook-moon-line` because there is only one of it.
+
+**Expand abbreviations.** `chev` → `arrow-down`, `fab-edit` → `compose`,
+`logo-emiten` → `logo-orderbook-issuer-bbca`. The exporter knows what `emiten`
+meant; nobody else does.
+
+**Name for what the glyph is, not what the layer is called.** One icon was
+`keyboard_arrow_up` in Figma and draws a right-pointing chevron. The designer's
+vocabulary is worth keeping right up to the point where it is wrong.
+
+**Watch for the same glyph exported several times.** Compare the path data, not
+the file bytes — two exports of one glyph differ in bytes but have identical
+`d` attributes:
+
+```bash
+python3 -c "import re,sys,hashlib
+s=open(sys.argv[1]).read()
+print(hashlib.sha256(''.join(re.findall(r'\sd="([^"]+)"',s)).encode()).hexdigest()[:10])" icon.svg
+```
+
+Here that found `arrow-left` at 24pt exported **three times** with identical
+geometry and three different baked colours, and `share-box-line` twice. That is
+a smell rather than a naming problem: exporting as a template asset and tinting
+at the call site collapses all three into one. Until that is done, the names
+should at least make the duplication visible.
+
+**Verify a rename by diffing the screen.** Renaming must move zero pixels. It
+touches three things that have to stay in step — the `.imageset` directory, the
+files inside it, and the `filename` fields in its `Contents.json` — and a missed
+one produces a silently blank image rather than a build error, so screenshot
+before and after and check the difference is nil.
+
 ## Horizontal-first layout, and wrapping
 
 **Prefer `UIStackView`, including for the rows that wrap.** A stack cannot wrap
