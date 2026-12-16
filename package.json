@@ -30,6 +30,7 @@
     "node": ">=20.0.0"
   },
   "bin": {
+    "figsnap": "agent/cli.mjs",
     "figsnap-mcp": "agent/mcp-stdio.mjs",
     "figsnap-mcp-daemon": "agent/index.mjs"
   },

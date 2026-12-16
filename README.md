@@ -70,10 +70,11 @@ outside the port its manifest allows, and drops the token that came with it.
 npm install -g figsnap-mcp
 ```
 
-Two commands come with it:
+Three commands come with it:
 
 | | |
 |---|---|
+| `figsnap` | the same tools from a terminal; see [From a terminal](#from-a-terminal) |
 | `figsnap-mcp-daemon` | the bridge; leave it running while you work |
 | `figsnap-mcp` | the MCP server, spawned by your client — not run by hand |
 
@@ -234,6 +235,27 @@ rather than called for, so a client can `@`-mention them:
 | `figma://library` | Components, styles and variables, with ids |
 | `figma://node/{nodeId}` | One layer — `figma://node/21:10314` |
 
+## From a terminal
+
+Every tool is also a command, for a caller with a shell and no MCP client — a
+subagent, a script, a session that started before the server was registered.
+There is nothing to register, and the daemon is started if it is not running.
+
+```bash
+figsnap                                       # every tool, one line each
+figsnap ios_spec --help                       # what it answers, and its arguments
+figsnap ios_spec --nodeId 21:10314
+figsnap export_png --nodeId 21:10314 --out card.png
+figsnap resolve_url --urls '["https://www.figma.com/design/…?node-id=21-10314"]'
+figsnap status                                # daemon running? plugin open?
+```
+
+A tool is named without its `figma_` prefix, and its arguments are the ones the
+MCP schema names. A picture is written to a file and the path is printed; `--out`
+does the same for a long text answer. It exits 1 with the reason on stderr.
+
+The plugin still has to be open in Figma, and writing still needs *Allow edits*.
+
 ## The panel
 
 Four panes, and the one it opens on is **Selection**.
@@ -334,6 +356,8 @@ shared/                nodes.mjs (findable types), shape.mjs (what a body means)
 agent/
   index.mjs            the daemon: WS server, HTTP server, the Edits gate
   mcp-stdio.mjs        the MCP server; a stateless proxy to the daemon
+  cli.mjs              the `figsnap` command; the same proxy, from a terminal
+  lib/client.mjs       the call into the daemon, and what each failure means
   lib/tools.mjs        the 41 tools — one command each, no logic in between
   lib/skill.mjs        the skill on disk: the one tool answered without Figma
   lib/plugin-socket.mjs  the panel socket: origin check, token, request/response
@@ -345,13 +369,13 @@ src/
   figma-css.ts         Figma's own CSS, rendered
   daemon.ts            the one address the plugin dials
   ui/                  the panel: bridge.ts, main.ts, index.html, style.css
-test/                  run.mjs and five suites; see Tests below
+test/                  run.mjs and six suites; see Tests below
 .github/workflows/     CI on Node 20, 22 and 24; publish on a version tag
 ```
 
 ## Using it as a library
 
-Most people want the two commands. If you are building your own bridge, the
+Most people want the commands. If you are building your own bridge, the
 package exports the catalogue and the pieces the daemon is assembled from:
 
 ```js
@@ -387,7 +411,7 @@ local port is reachable by any page you happen to visit:
 ## Tests
 
 ```bash
-npm test          # four suites: no wrangler, no network, no Figma
+npm test          # six suites: no wrangler, no network, no Figma
 npm run typecheck
 ```
 
@@ -399,6 +423,9 @@ npm run typecheck
   drives a real MCP client over stdio: the guards, the tool list, the batch and
   image rules, all ten saved-set commands, the resources, and the three ways a
   call can fail before it reaches Figma.
+- `e2e-cli.mjs` runs the `figsnap` command with no daemon running: it starts one,
+  waits for the panel, types its flags, writes pictures to files, and fails with
+  an exit code.
 - `e2e-panel.mjs` loads the shipped `dist/ui.html` into jsdom with the main
   thread and the daemon replaced, and drives the designer's side: the panes
   render what they are sent, the clicks mean what they say, and a destructive

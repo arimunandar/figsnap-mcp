@@ -1,7 +1,7 @@
 // figsnap-mcp, as a library.
 //
-// The package is two commands — `figsnap-mcp-daemon` and `figsnap-mcp` — and
-// this is what is left when you want the pieces rather than the pair of them:
+// The package is its commands — `figsnap-mcp-daemon`, `figsnap-mcp` and `figsnap` — and
+// this is what is left when you want the pieces rather than any of them:
 // the tool catalogue, the contract the plugin answers on, and the three
 // factories the daemon is assembled from.
 //

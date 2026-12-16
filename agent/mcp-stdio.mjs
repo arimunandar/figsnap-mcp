@@ -27,38 +27,9 @@ import {
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
-import { readFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { callTool } from './lib/client.mjs'
 import { toolManifest } from './lib/tools.mjs'
-import { DEFAULT_AGENT_URL, TOKEN_FILE } from './lib/paths.mjs'
 import { VERSION } from './lib/version.mjs'
-
-
-const BASE = (process.env.FIGSNAP_MCP_URL ?? DEFAULT_AGENT_URL).replace(/\/+$/, '')
-// This repo is not on npm, so `npx figsnap-mcp` is not the way in. The daemon is
-// this file's sibling, so the advice for starting it can name the real path
-// rather than a package that does not exist.
-const DAEMON = join(dirname(fileURLToPath(import.meta.url)), 'index.mjs')
-
-/**
- * How long to wait on the daemon before giving up on one call.
- *
- * Longer than the daemon's own 30s wait for the panel, so its answer — which
- * names which of the three things went wrong — wins the race and the caller is
- * told something useful. Without any timeout at all, a daemon that accepted the
- * connection and then stopped answering hangs the MCP client for ever: there is
- * no cancellation on a tool call, so the session simply stops.
- */
-const CALL_TIMEOUT_MS = 45_000
-
-/** The daemon's own token file, so a client on this machine needs no setup. */
-async function resolveToken() {
-  const fromEnv = process.env.FIGSNAP_MCP_TOKEN
-  if (typeof fromEnv === 'string' && fromEnv !== '') return fromEnv
-  const stored = await readFile(TOKEN_FILE, 'utf8').catch(() => null)
-  return stored === null ? '' : stored.trim()
-}
 
 if (process.argv.includes('--version') || process.argv.includes('-v')) {
   console.log(VERSION)
@@ -78,8 +49,6 @@ if (process.argv.includes('--help') || process.argv.includes('-h')) {
   process.exit(0)
 }
 
-const TOKEN = await resolveToken()
-
 const server = new Server(
   { name: 'figsnap-mcp', version: '0.1.0' },
   // Resources as well as tools: a client that can @-mention context should not
@@ -88,83 +57,6 @@ const server = new Server(
 )
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolManifest() }))
-
-/** Why a call could not even be attempted, in words the caller can act on. */
-function unreachable(error) {
-  const why = error instanceof Error ? error.message : String(error)
-  if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
-    return (
-      `The figsnap-mcp daemon at ${BASE} accepted the request and did not answer within ` +
-      `${Math.round(CALL_TIMEOUT_MS / 1000)}s. It is probably wedged — restart it, and check the Figma ` +
-      'plugin is still open.'
-    )
-  }
-  const refused = why.includes('ECONNREFUSED') || why.includes('fetch failed') || why.includes('ECONNRESET')
-  return refused
-    ? `No figsnap-mcp daemon at ${BASE}. Start it with \`figsnap-mcp-daemon\` on the machine running Figma ` +
-        `(or \`node ${DAEMON}\`), then open the plugin so it has a file to reach.`
-    : `The figsnap-mcp daemon is not answering: ${why}`
-}
-
-/**
- * Every call — a tool the agent chose, or a resource a client is reading —
- * leaves through the one `POST /tool` route. Answering with `{error}` rather
- * than throwing, because which of the three things went wrong is the useful
- * part and each has a different fix.
- */
-async function callTool(name, args) {
-  let answer
-  try {
-    const response = await fetch(`${BASE}/tool`, {
-      method: 'POST',
-      // This process was spawned by the MCP client, so its directory is the
-      // project. The daemon's own may be anywhere — it is started by hand, often
-      // long before and somewhere else — so a tool that answers about a
-      // directory needs to be told which one rather than guessing.
-      headers: {
-        'content-type': 'application/json',
-        'x-figsnap-token': TOKEN,
-        'x-figsnap-cwd': process.cwd(),
-      },
-      body: JSON.stringify({ name, arguments: args ?? {} }),
-      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
-    })
-    // A daemon answering something that is not JSON is a different fault from
-    // one refusing the call, and "Unexpected token < in JSON" says neither.
-    answer = await response.json().catch(() => null)
-    if (answer === null) {
-      return { error: `The figsnap-mcp daemon answered ${response.status} with something that is not JSON.` }
-    }
-  } catch (error) {
-    // The daemon going away mid-run is the common case: the designer quit it,
-    // or the machine slept. Say so rather than returning a protocol error, so
-    // the agent can tell the user instead of retrying into the void.
-    return { error: unreachable(error) }
-  }
-
-  if (answer.error === 'Bad or missing agent token') {
-    return {
-      error:
-        'The figsnap-mcp daemon rejected the token. It writes one to ~/.figsnap-mcp/agent-token; ' +
-        'read it with `cat ~/.figsnap-mcp/agent-token` and set FIGSNAP_MCP_TOKEN to that value, or run ' +
-        '`figsnap-mcp-daemon` to create it.',
-    }
-  }
-  // The third way this fails, and the one that used to arrive as a timeout: the
-  // daemon is up and paired, but the plugin is closed, so there is no `figma.*`
-  // on the other end.
-  if (typeof answer.error === 'string' && answer.error.includes('panel is not connected')) {
-    return {
-      error:
-        'The Figsnap MCP plugin is not open in Figma. The daemon is running, but the Figma Plugin API only exists ' +
-        'while the plugin does. Ask the designer to open the file and run Plugins > Development > Figsnap MCP.',
-    }
-  }
-
-  if (answer.error !== undefined) return { error: String(answer.error) }
-  if (!Array.isArray(answer.content)) return { error: 'The figsnap-mcp daemon answered with no content.' }
-  return { content: answer.content }
-}
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const answer = await callTool(request.params.name, request.params.arguments ?? {})

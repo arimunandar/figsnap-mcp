@@ -1,7 +1,7 @@
 // What ships, and what a consumer gets when it does.
 //
 // Everything else in this directory tests the running system. This tests the
-// artefact: the tarball's contents, the two bins, the library entry point and
+// artefact: the tarball's contents, the bins, the library entry point and
 // the declarations that describe it. The failures it is here to catch are the
 // ones that only appear after `npm publish` — a bin that is not executable, a
 // dist that was never built, a test fixture shipped to strangers, an export
@@ -138,14 +138,14 @@ for (const [name, target] of Object.entries(manifest.bin)) {
     info === null ? 'missing' : (info.mode & 0o777).toString(8))
 }
 
-check('both bins are inside the published file list',
+check('every bin is inside the published file list',
   Object.values(manifest.bin).every((target) => manifest.files.some((entry) => target.startsWith(entry))),
   manifest.files.join())
 
 const versions = await Promise.all(
   Object.values(manifest.bin).map((target) => run(process.execPath, [join(root, target), '--version'])),
 )
-check('both answer --version with the package version',
+check('every bin answers --version with the package version',
   versions.every((result) => result.code === 0 && result.stdout.trim() === manifest.version),
   versions.map((result) => `${result.code}:${result.stdout.trim()}`).join(' '))
 
@@ -272,7 +272,7 @@ check('npm pack succeeds and lists what it would send',
 
 for (const wanted of [
   'package.json', 'README.md', 'LICENSE', 'index.mjs', 'index.d.mts', 'manifest.json',
-  'agent/index.mjs', 'agent/mcp-stdio.mjs', 'agent/lib/tools.mjs', 'agent/lib/paths.mjs',
+  'agent/index.mjs', 'agent/mcp-stdio.mjs', 'agent/cli.mjs', 'agent/lib/client.mjs', 'agent/lib/tools.mjs', 'agent/lib/paths.mjs',
   'shared/nodes.mjs', 'shared/shape.mjs',
   // The plugin itself. Without these the manifest in the tarball points at
   // nothing and "Import plugin from manifest" fails on a file it cannot read.
